@@ -6,6 +6,16 @@ logs incoming client messages, and sends replies through the Evolution REST
 API. Used for the studio WhatsApp number, which stays in the WhatsApp
 Business app on the user phone; Evolution acts as a linked device.
 
+Automatic replies: on a first-ever 1:1 message from a client the bridge
+sends the greeting from replies.json (plus the answer when the message
+matches an intent: prices, hours, address, booking). Later messages get
+only the matched intent answer, or a short fallback. Replies are limited
+to one per sender every 10 minutes, never go to the owner herself, and
+never go to groups, statuses or the bridge's own messages. Every reply
+attempt (and failure) is logged to data/replies.jsonl; a failed send never
+breaks the webhook. Reply texts live in replies.json next to this script
+(with built-in defaults below if the file is missing).
+
 No secrets live in this file. The Evolution API key comes from the
 EVOLUTION_API_KEY environment variable at runtime, and the optional webhook
 shared secret from WEBHOOK_SECRET. Never pass a real key on the command line
@@ -36,7 +46,9 @@ Environment:
 import base64
 import json
 import os
+import re
 import sys
+import unicodedata
 import urllib.request
 import urllib.error
 from datetime import datetime, timezone
@@ -50,6 +62,38 @@ INSTANCE = os.environ.get("EVOLUTION_INSTANCE", "miriapolis")
 BRIDGE_PORT = int(os.environ.get("BRIDGE_PORT") or os.environ.get("PORT", "8090"))
 BIND_HOST = os.environ.get("BIND_HOST", "127.0.0.1")
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
+
+# Automatic replies (texts live in replies.json next to this script).
+REPLIES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "replies.json")
+DEFAULT_REPLIES = {
+    "greeting": "Olá! 💅 Bem-vinda ao Estúdio Miriápolis! ✨ Aqui cuidamos das suas unhas e da sua pele com muito carinho. Me conta o que você precisa: manicure, pedicure ou depilação com cera? Já já te respondo! 💛",
+    "prices": "Nossos valores 💛 💅 Unhas: Manicure R$35 • Pedicure R$40 • Combo (manicure + pedicure) R$70 ✨ Depilação com cera: Virilha completa R$70 • 1/2 virilha R$55 • Perna inteira R$50 • 1/2 perna R$30 • Axila R$25 • Buço R$15 • Nariz R$15 • Orelha R$15 • Nádegas R$35 • Costas inteira R$50",
+    "hours": "Atendemos terça a sexta, das 9h30 às 19h, e sábado, das 9h às 18h. Domingo e segunda-feira fechado. Me diz quando você quer vir! ✨",
+    "address": "Estamos em Sorocaba 📍 Alameda Família Betti, 873 - casa 4 — CEP 18073-403",
+    "booking": "Para agendar, me diz o dia e o horário que você prefere e qual serviço: manicure, pedicure ou depilação? 💅 A Pri confirma seu horário já já! ✨",
+    "fallback": "Obrigada pela mensagem! 💛 A Pri já já te responde por aqui. Se preferir, me diz o que você precisa: preços, horários ou agendamento. ✨",
+}
+# Pri's own number: the bridge never auto-replies to her.
+PRI_JID = "215010726936827@lid"
+# At most one auto-reply per sender in this window.
+REPLY_COOLDOWN_SECONDS = 600
+
+
+def _load_replies():
+    replies = dict(DEFAULT_REPLIES)
+    try:
+        with open(REPLIES_PATH, "r", encoding="utf-8") as f:
+            stored = json.load(f)
+        if isinstance(stored, dict):
+            for key in replies:
+                if isinstance(stored.get(key), str) and stored[key]:
+                    replies[key] = stored[key]
+    except (FileNotFoundError, ValueError):
+        pass
+    return replies
+
+
+REPLIES = _load_replies()
 
 
 def _now_iso():
@@ -78,6 +122,105 @@ def _append_jsonl(filename, record):
     path = os.path.join(DATA_DIR, filename)
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def _load_json_file(filename, default):
+    path = os.path.join(DATA_DIR, filename)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            value = json.load(f)
+        return value if isinstance(value, type(default)) else default
+    except (FileNotFoundError, ValueError):
+        return default
+
+
+def _save_json_file(filename, value):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = os.path.join(DATA_DIR, filename + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(value, f)
+    os.replace(tmp, os.path.join(DATA_DIR, filename))
+
+
+def _normalize(text):
+    """Lowercase, accents stripped: 'preço' -> 'preco', 'endereço' -> 'endereco'."""
+    folded = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in folded if not unicodedata.combining(c)).lower()
+
+
+_INTENT_KEYWORDS = (
+    # Word-initial patterns tolerate Portuguese inflections (hora/horas,
+    # abre/abrem, fechar/fechado, agendar/agendamento). Booking is checked
+    # before hours so "quero agendar um horário" books instead of listing hours.
+    ("prices", (r"\bprecos?\b", r"\bvalor(es)?\b", r"\bquant[oa]s?\b", r"\bcust\w*\b", r"\btabela\b")),
+    ("booking", (r"\bagend\w*\b", r"\bmarcar\b")),
+    ("hours", (r"\bhorarios?\b", r"\bhoras?\b", r"\babr(e|em|ir|indo)\b", r"\bfech\w*\b", r"\bfuncion\w*\b", r"\batendimento\b")),
+    ("address", (r"\benderecos?\b", r"\bonde\b", r"\blocaliz\w*\b", r"\bcheg\w*\b")),
+)
+
+
+def _match_intent(text):
+    """Return the reply key for a message, or None when nothing matches."""
+    normalized = _normalize(text)
+    for key, patterns in _INTENT_KEYWORDS:
+        if any(re.search(pattern, normalized) for pattern in patterns):
+            return key
+    return None
+
+
+def _send_reply(remote, text):
+    """Send one text through Evolution. Never raises: failures are logged."""
+    if remote.endswith("@lid"):
+        number = remote
+    else:
+        number = remote.replace("@s.whatsapp.net", "").replace("@lid", "")
+    try:
+        result = _evolution_request(
+            "POST", "/message/sendText/%s" % INSTANCE,
+            {"number": number, "text": text},
+        )
+        ok = True
+    except BaseException as exc:  # _evolution_request raises SystemExit on failure
+        result = {"error": str(exc)}
+        ok = False
+    _append_jsonl("replies.jsonl", {
+        "to": remote, "number": number, "text": text,
+        "ok": ok, "result": result, "at": _now_iso(),
+    })
+    return ok
+
+
+def _maybe_autoreply(remote, text, msg_type):
+    """Decide and send an automatic reply for one logged 1:1 message."""
+    if remote == PRI_JID:
+        return
+    greeted = set(_load_json_file("greeted.json", []))
+    last_reply = _load_json_file("last_reply.json", {})
+    now = datetime.now(timezone.utc)
+    last_at = last_reply.get(remote)
+    if last_at:
+        try:
+            last_dt = datetime.fromisoformat(last_at)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+            if (now - last_dt).total_seconds() < REPLY_COOLDOWN_SECONDS:
+                return
+        except ValueError:
+            pass
+    intent = _match_intent(text) if msg_type == "text" else None
+    if remote not in greeted:
+        reply = REPLIES["greeting"]
+        if intent:
+            reply = reply + "\n\n" + REPLIES[intent]
+        greeted.add(remote)
+        _save_json_file("greeted.json", sorted(greeted))
+    elif intent:
+        reply = REPLIES[intent]
+    else:
+        reply = REPLIES["fallback"]
+    if _send_reply(remote, reply):
+        last_reply[remote] = now.isoformat()
+        _save_json_file("last_reply.json", last_reply)
 
 
 def _extract_text(message):
@@ -155,6 +298,7 @@ def handle_message(msg, seen):
         "received_at": _now_iso(),
     }
     _append_jsonl("messages.jsonl", record)
+    _maybe_autoreply(remote, text, record["type"])
     return True
 
 

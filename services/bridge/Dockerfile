@@ -4,8 +4,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Copy only the bridge. No secrets, no .env, no data files.
+# Copy only the bridge and its reply texts. No secrets, no .env, no data files.
 COPY miriapolis_bridge.py ./miriapolis_bridge.py
+COPY replies.json ./replies.json
 
 RUN mkdir -p /app/data && useradd --create-home --uid 10001 appuser \
     && chown -R appuser:appuser /app
