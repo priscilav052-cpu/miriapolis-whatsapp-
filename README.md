@@ -105,7 +105,7 @@ e **não** pode escanear o QR — só a Pri, no celular dela.
    `services/evolution` (ou a pasta equivalente, se a raiz do repo
    for outra).
 3. O `Dockerfile` dessa pasta usa a imagem fixada
-   `evoapicloud/evolution-api:2.3.8`. Não troque por `:latest`.
+   `evoapicloud/evolution-api:v2.3.8`. Não troque por `:latest`.
 4. **Settings > Networking > Generate Domain** — anotar a URL
    pública, por exemplo `https://evolution-production-xxxx.up.railway.app`.
    Ela é o `EVOLUTION_URL`.
@@ -298,7 +298,7 @@ deploy/
 ├── docker-compose.yml         # alternativa VPS (Evolution + Postgres + bridge)
 ├── services/
 │   ├── evolution/
-│   │   ├── Dockerfile         # imagem fixada evoapicloud/evolution-api:2.3.8
+│   │   ├── Dockerfile         # imagem fixada evoapicloud/evolution-api:v2.3.8
 │   │   └── railway.toml       # config do serviço Evolution na Railway
 │   └── bridge/
 │       ├── Dockerfile         # Python 3.12-slim, só stdlib

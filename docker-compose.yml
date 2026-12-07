@@ -35,7 +35,7 @@ services:
 
   evolution:
     # Pinned version — see services/evolution/Dockerfile for why not :latest.
-    image: evoapicloud/evolution-api:2.3.8
+    image: evoapicloud/evolution-api:v2.3.8
     restart: always
     depends_on:
       - evolution-postgres
