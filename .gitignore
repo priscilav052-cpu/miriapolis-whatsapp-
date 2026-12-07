@@ -1,0 +1,7 @@
+# Nunca commitar segredos, QR codes ou dados de mensagens.
+.env
+*.env
+qr.png
+data/
+*.jsonl
+seen.json

@@ -1,0 +1,15 @@
+# Railway service config — Evolution API
+# Set the service's variables in the Railway dashboard (Project > evolution >
+# Variables). Do NOT put real secrets in this file.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+# Evolution serves its manager UI on "/"; there is no /health endpoint
+# on the Evolution service itself (the bridge has one).
+healthcheckPath = "/"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
+numReplicas = 1

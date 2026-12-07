@@ -1,0 +1,14 @@
+# Railway service config — bridge
+# Set the service's variables in the Railway dashboard (Project > bridge >
+# Variables). Do NOT put real secrets in this file.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+# The bridge implements GET /health, so Railway can check it is up.
+healthcheckPath = "/health"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
+numReplicas = 1

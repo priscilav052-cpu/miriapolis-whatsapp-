@@ -1,0 +1,91 @@
+# docker-compose.yml — VPS fallback (alternative to Railway)
+#
+# Use this ONLY on a small always-on VPS (or any host with Docker).
+# It does NOT run on the Muse VM (see VM_BLOCKERS.md: no Docker, ~190 MB
+# free RAM). One command on the VPS, after copying this folder and
+# creating a real .env from .env.example:
+#
+#   docker compose up -d
+#
+# On a single host, Evolution and the bridge share localhost, so the
+# webhook URL is http://localhost:8090/webhook (see create-instance.sh).
+# Evolution binds to 127.0.0.1:8080 only — it is NOT exposed to the
+# internet. The bridge binds to 127.0.0.1:8090 only.
+#
+# Fill in .env first. Never commit .env.
+
+services:
+  evolution-postgres:
+    image: postgres:15
+    restart: always
+    environment:
+      POSTGRES_DB: ${POSTGRES_DATABASE:-evolution_api}
+      POSTGRES_USER: ${POSTGRES_USERNAME:-evolution}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    command:
+      - postgres
+      - -c
+      - max_connections=1000
+      - -c
+      - listen_addresses=*
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    expose:
+      - "5432"
+
+  evolution:
+    # Pinned version — see services/evolution/Dockerfile for why not :latest.
+    image: evoapicloud/evolution-api:2.3.8
+    restart: always
+    depends_on:
+      - evolution-postgres
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - evolution_instances:/evolution/instances
+    environment:
+      SERVER_TYPE: http
+      SERVER_PORT: "8080"
+      SERVER_URL: ${SERVER_URL:-http://localhost:8080}
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://${POSTGRES_USERNAME:-evolution}:${POSTGRES_PASSWORD}@evolution-postgres:5432/${POSTGRES_DATABASE:-evolution_api}
+      DATABASE_CONNECTION_CLIENT_NAME: evolution
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?set EVOLUTION_API_KEY in .env}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: "false"
+      TELEMETRY_ENABLED: "false"
+      DEL_INSTANCE: "false"
+      CONFIG_SESSION_PHONE_CLIENT: Evolution API
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      QRCODE_LIMIT: "30"
+      LOG_LEVEL: ERROR,WARN,INFO,LOG,WEBHOOKS
+
+  bridge:
+    build:
+      context: ./services/bridge
+      dockerfile: Dockerfile
+    restart: always
+    depends_on:
+      - evolution
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - bridge_data:/app/data
+    environment:
+      EVOLUTION_URL: http://evolution:8080
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:?set EVOLUTION_API_KEY in .env}
+      EVOLUTION_INSTANCE: miriapolis
+      BRIDGE_PORT: "8090"
+      BIND_HOST: 127.0.0.1
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET in .env}
+      DATA_DIR: /app/data
+
+volumes:
+  evolution_instances:
+  postgres_data:
+  bridge_data:
