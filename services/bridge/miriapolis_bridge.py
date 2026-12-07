@@ -71,6 +71,7 @@ DEFAULT_REPLIES = {
     "hours": "Atendemos terça a sexta, das 9h30 às 18h, e sábado, das 9h às 18h. Domingo e segunda-feira fechado. Me diz quando você quer vir! ✨",
     "address": "Estamos em Sorocaba 📍 Alameda Família Betti, 873 - casa 4 — CEP 18073-403\n🗺️ Ver no Google: https://share.google/KOgxy8YaWyMIL8qHD",
     "booking": "Para agendar, me diz o dia e o horário que você prefere e qual serviço: manicure, pedicure ou depilação? 💅 A Pri confirma seu horário já já! ✨",
+    "thanks": "Obrigada você! 💛 Foi um prazer te atender. Espero te ver de novo em breve, viu? Qualquer coisa é só chamar! ✨",
     "fallback": "Obrigada pela mensagem! 💛 A Pri já já te responde por aqui. Se preferir, me diz o que você precisa: preços, horários ou agendamento. ✨",
 }
 # Pri's own number: the bridge never auto-replies to her.
@@ -156,6 +157,7 @@ _INTENT_KEYWORDS = (
     ("booking", (r"\bagend\w*\b", r"\bmarcar\b")),
     ("hours", (r"\bhorarios?\b", r"\bhoras?\b", r"\babr(e|em|ir|indo)\b", r"\bfech\w*\b", r"\bfuncion\w*\b", r"\batendimento\b")),
     ("address", (r"\benderecos?\b", r"\bonde\b", r"\blocaliz\w*\b", r"\bcheg\w*\b")),
+    ("thanks", (r"\bobrigad[oa]s?\b", r"\bbrigad\w*\b", r"\bvaleu\b", r"\bagrade[cç]o\b")),
 )
 
 
@@ -209,9 +211,14 @@ def _maybe_autoreply(remote, text, msg_type):
             pass
     intent = _match_intent(text) if msg_type == "text" else None
     if remote not in greeted:
-        reply = REPLIES["greeting"]
-        if intent:
-            reply = reply + "\n\n" + REPLIES[intent]
+        if intent == "thanks":
+            # A first message that is only a thank-you gets just the
+            # thank-you reply, not the welcome greeting on top of it.
+            reply = REPLIES["thanks"]
+        else:
+            reply = REPLIES["greeting"]
+            if intent:
+                reply = reply + "\n\n" + REPLIES[intent]
         greeted.add(remote)
         _save_json_file("greeted.json", sorted(greeted))
     elif intent:
