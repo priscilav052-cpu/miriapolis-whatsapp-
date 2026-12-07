@@ -69,7 +69,7 @@ DEFAULT_REPLIES = {
     "greeting": "Olá! 💅 Bem-vinda ao Estúdio Miriápolis! ✨ Aqui cuidamos das suas unhas e da sua pele com muito carinho. Me conta o que você precisa: manicure, pedicure ou depilação com cera? Já já te respondo! 💛",
     "prices": "Nossos valores 💛 💅 Unhas: Manicure R$35 • Pedicure R$40 • Combo (manicure + pedicure) R$70 ✨ Depilação com cera: Virilha completa R$70 • 1/2 virilha R$55 • Perna inteira R$50 • 1/2 perna R$30 • Axila R$25 • Buço R$15 • Nariz R$15 • Orelha R$15 • Nádegas R$35 • Costas inteira R$50",
     "hours": "Atendemos terça a sexta, das 9h30 às 19h, e sábado, das 9h às 18h. Domingo e segunda-feira fechado. Me diz quando você quer vir! ✨",
-    "address": "Estamos em Sorocaba 📍 Alameda Família Betti, 873 - casa 4 — CEP 18073-403",
+    "address": "Estamos em Sorocaba 📍 Alameda Família Betti, 873 - casa 4 — CEP 18073-403\n🗺️ Ver no Google: https://share.google/KOgxy8YaWyMIL8qHD",
     "booking": "Para agendar, me diz o dia e o horário que você prefere e qual serviço: manicure, pedicure ou depilação? 💅 A Pri confirma seu horário já já! ✨",
     "fallback": "Obrigada pela mensagem! 💛 A Pri já já te responde por aqui. Se preferir, me diz o que você precisa: preços, horários ou agendamento. ✨",
 }
