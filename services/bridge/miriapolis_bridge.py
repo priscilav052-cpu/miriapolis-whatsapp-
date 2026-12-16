@@ -72,6 +72,7 @@ import json
 import os
 import re
 import sys
+import threading
 import unicodedata
 import urllib.request
 import urllib.error
@@ -808,7 +809,7 @@ def ensure_webhook_events():
 
 def cmd_serve():
     os.makedirs(DATA_DIR, exist_ok=True)
-    ensure_webhook_events()
+    threading.Thread(target=ensure_webhook_events, daemon=True).start()
     server = ThreadingHTTPServer((BIND_HOST, BRIDGE_PORT), Handler)
     print("Bridge listening on http://%s:%d/webhook (instance %s)" % (BIND_HOST, BRIDGE_PORT, INSTANCE), flush=True)
     print("Health check: http://%s:%d/health" % (BIND_HOST, BRIDGE_PORT), flush=True)
