@@ -26,7 +26,7 @@ echo "Webhook: $WEBHOOK_URL"
 curl -sS -X POST "$EVOLUTION_URL/instance/create" \
   -H "apikey: $EVOLUTION_API_KEY" \
   -H "Content-Type: application/json" \
-  -d "{\"instanceName\": \"miriapolis\", \"integration\": \"WHATSAPP-BAILEYS\", \"webhook\": {\"url\": \"$WEBHOOK_URL\", \"byEvents\": false, \"base64\": false, \"events\": [\"MESSAGES_UPSERT\", \"CONNECTION_UPDATE\", \"QRCODE_UPDATED\"]}}"
+  -d "{\"instanceName\": \"miriapolis\", \"integration\": \"WHATSAPP-BAILEYS\", \"webhook\": {\"url\": \"$WEBHOOK_URL\", \"byEvents\": false, \"base64\": false, \"events\": [\"MESSAGES_UPSERT\", \"MESSAGES_UPDATE\", \"CONNECTION_UPDATE\", \"QRCODE_UPDATED\"]}}"
 echo
 echo "Next: run ./scripts/get-qr.sh and scan the QR in WhatsApp Business"
 echo "on Pri's phone: Settings > Linked devices > Link a device."
