@@ -19,7 +19,12 @@ greeting) also gets the prices, the booking info (30% reservation fee
 etc.) and, once only, a WhatsApp poll asking how she found the studio
 (Google / Indicação / Instagram); when she votes, the bridge thanks her
 once. Later messages get only the matched intent answer, or a short
-fallback. Replies are limited
+fallback. Asking where the studio is / how to get there answers with the
+address plus the Google link; asking for the Pix key answers with only
+the key and a short thank-you (the key appears in no other reply). In
+the days around a special-hours date (SPECIAL_HOURS below), hours and
+booking answers carry a warm notice about it; notices expire by
+themselves after the date. Replies are limited
 to one per sender every 10 minutes, never go to the owner herself, and
 never go to groups, statuses or the bridge's own messages. Every reply
 attempt (and failure) is logged to data/replies.jsonl; a failed send never
@@ -81,7 +86,7 @@ import threading
 import unicodedata
 import urllib.request
 import urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -110,6 +115,7 @@ DEFAULT_REPLIES = {
     "thanks": "Obrigada você! 💛 Foi um prazer te atender. Espero te ver de novo em breve, viu? Qualquer coisa é só chamar! ✨",
     "fallback": "Obrigada pela mensagem! 💛 A Pri já já te responde por aqui. Se preferir, me diz o que você precisa: preços, horários ou agendamento. ✨",
     "booking_info": "Pra confirmar seu horário, pedimos 30% de reserva 💛 Em caso de cancelamento, esse valor não é reembolsável, mas vale 1 remarcação. Pagamento no Pix ou dinheiro; no cartão tem a taxa da maquininha. Tolerância de atraso: 10 minutinhos, tá bom? ✨",
+    "pix": "Claro, com carinho 💛 Nossa chave Pix é: miriapolis052@gmail.com\nMuito obrigada! ✨",
     "poll_thanks": "Obrigada por responder nossa pesquisa! 💛 Sua opinião ajuda muito o Estúdio Miriápolis.",
 }
 POLL_QUESTION = "Como você conheceu o estúdio?"
@@ -193,14 +199,50 @@ def _normalize(text):
 
 _INTENT_KEYWORDS = (
     # Word-initial patterns tolerate Portuguese inflections (hora/horas,
-    # abre/abrem, fechar/fechado, agendar/agendamento). Booking is checked
+    # abre/abrem, fechar/fechado, agendar/agendamento). Pix is checked
+    # first so asking for the key gets only the key; booking is checked
     # before hours so "quero agendar um horário" books instead of listing hours.
+    ("pix", (r"\bpix\b",)),
     ("prices", (r"\bprecos?\b", r"\bvalor(es)?\b", r"\bquant[oa]s?\b", r"\bcust\w*\b", r"\btabela\b")),
     ("booking", (r"\bagend\w*\b", r"\bmarcar\b")),
     ("hours", (r"\bhorarios?\b", r"\bhoras?\b", r"\babr(e|em|ir|indo)\b", r"\bfech\w*\b", r"\bfuncion\w*\b", r"\batendimento\b")),
-    ("address", (r"\benderecos?\b", r"\bonde\b", r"\blocaliz\w*\b", r"\bcheg\w*\b")),
+    ("address", (r"\benderecos?\b", r"\bonde\b", r"\blocaliz\w*\b",
+                 r"\bcheg\w*\b", r"\bmapa\b", r"\bmaps\b",
+                 r"\blocal\b", r"\bbairro\b")),
     ("thanks", (r"\bobrigad[oa]s?\b", r"\bbrigad\w*\b", r"\bvaleu\b", r"\bagrade[cç]o\b")),
 )
+
+
+# Special-hours dates (Pri, 2026-12-15): Saturday 19/12 closed (wedding),
+# Friday 25/12 open 08:00-14:00 only. The notice joins hours/booking
+# answers from 3 days before through the date itself, then expires.
+# Add future holidays here as ("YYYY-MM-DD", "fragmento do aviso").
+SPECIAL_HOURS = (
+    ("2026-12-19", "sábado (19/12) estaremos fechados"),
+    ("2026-12-25", "sexta (25/12) atenderemos das 8h às 14h"),
+)
+SPECIAL_NOTICE_DAYS_BEFORE = 3
+
+
+def _today_sao_paulo():
+    """Today in America/Sao_Paulo (UTC-3; no DST in Brazil since 2019)."""
+    return (datetime.now(timezone.utc) - timedelta(hours=3)).date()
+
+
+def _special_hours_notice(today=None):
+    """Warm notice about upcoming special hours, or '' when none apply."""
+    from datetime import date as _date
+    today = today or _today_sao_paulo()
+    fragments = []
+    for iso, fragment in SPECIAL_HOURS:
+        special = _date.fromisoformat(iso)
+        if 0 <= (special - today).days <= SPECIAL_NOTICE_DAYS_BEFORE:
+            fragments.append(fragment)
+    if not fragments:
+        return ""
+    joined = " e ".join(fragments)
+    return ("\n\n💛 Só um aviso com carinho: %s. Qualquer dúvida me "
+            "chama aqui ✨" % joined)
 
 
 def _match_intent(text):
@@ -505,6 +547,8 @@ def _maybe_autoreply(remote, text, msg_type):
         reply = price_text if intent == "prices" else REPLIES[intent]
     else:
         reply = REPLIES["fallback"]
+    if intent in ("hours", "booking"):
+        reply = reply + _special_hours_notice()
     if poll_due:
         # New client booking: price + booking info, then the poll.
         if intent == "booking":
