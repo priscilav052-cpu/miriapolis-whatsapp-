@@ -8,7 +8,12 @@ Business app on the user phone; Evolution acts as a linked device.
 
 Automatic replies: on a first-ever 1:1 message from a client the bridge
 sends the greeting from replies.json (plus the answer when the message
-matches an intent: prices, hours, address, booking). A new client whose
+matches an intent: prices, hours, address, booking). Price answers are
+split by procedure (depilação, unhas, esmaltação, unha em gel,
+alongamento, spa dos pés) and by item inside each procedure: asking
+about one area/item (e.g. nádegas, perna, manicure) gets only that
+value, asking about a procedure generally gets its whole table, and
+asking generally gets the full list. A new client whose
 first booking/prices message arrives (including right after a plain
 greeting) also gets the prices, the booking info (30% reservation fee
 etc.) and, once only, a WhatsApp poll asking how she found the studio
@@ -92,7 +97,13 @@ WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
 REPLIES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "replies.json")
 DEFAULT_REPLIES = {
     "greeting": "Olá! 💅 Bem-vinda ao Estúdio Miriápolis! ✨ Aqui cuidamos das suas unhas e da sua pele com muito carinho. Me conta o que você precisa: manicure, pedicure ou depilação com cera? Já já te respondo! 💛",
-    "prices": "Nossos valores 💛 💅 Unhas: Manicure R$35 • Pedicure R$40 • Combo (manicure + pedicure) R$70 ✨ Depilação com cera: Virilha completa R$70 • 1/2 virilha R$55 • Perna inteira R$50 • 1/2 perna R$30 • Axila R$25 • Buço R$15 • Nariz R$15 • Orelha R$15 • Nádegas R$35 • Costas inteira R$50",
+    "prices": "Nossos valores 💛 💅 Unhas: Manicure R$35 • Pedicure R$40 • Combo (manicure + pedicure) R$70 • Nail Art (decoração) R$10 por unha ✨ Esmaltação em gel e fortalecimento: Esmaltação em Gel (Mãos) R$60 • Esmaltação em Gel (Pés) R$65 • Blindagem de Unhas R$75 • Banho de Gel R$90 ✨ Alongamento: Alongamento em Gel (Molde F1) R$150 • Manutenção de Alongamento R$100 ✨ Spa dos pés: Spa dos Pés Premium R$80 • Plástica dos Pés R$70 ✨ Depilação com cera: Virilha completa R$70 • 1/2 virilha R$55 • Perna inteira R$50 • 1/2 perna R$30 • Axila R$25 • Buço R$15 • Nariz R$15 • Orelha R$15 • Nádegas R$35 • Costas inteira R$50",
+    "prices_unhas": "Nossos valores 💛 💅 Unhas: Manicure R$35 • Pedicure R$40 • Combo (manicure + pedicure) R$70 • Nail Art (decoração) R$10 por unha",
+    "prices_esmaltacao": "Nossos valores 💛 ✨ Esmaltação em gel: Mãos R$60 • Pés R$65",
+    "prices_gel": "Nossos valores 💛 ✨ Unha em gel e fortalecimento: Esmaltação em Gel (Mãos) R$60 • Esmaltação em Gel (Pés) R$65 • Blindagem de Unhas R$75 • Banho de Gel R$90",
+    "prices_alongamento": "Nossos valores 💛 ✨ Alongamento: Alongamento em Gel (Molde F1) R$150 • Manutenção de Alongamento R$100",
+    "prices_spa": "Nossos valores 💛 ✨ Spa dos pés: Spa dos Pés Premium R$80 • Plástica dos Pés R$70",
+    "prices_depilacao": "Nossos valores 💛 ✨ Depilação com cera: Virilha completa R$70 • 1/2 virilha R$55 • Perna inteira R$50 • 1/2 perna R$30 • Axila R$25 • Buço R$15 • Nariz R$15 • Orelha R$15 • Nádegas R$35 • Costas inteira R$50",
     "hours": "Atendemos terça a sexta, das 9h30 às 18h, e sábado, das 9h às 18h. Domingo e segunda-feira fechado. Me diz quando você quer vir! ✨",
     "address": "Estamos em Sorocaba 📍 Alameda Família Betti, 873 - casa 4 — CEP 18073-403\n🗺️ Ver no Google: https://share.google/KOgxy8YaWyMIL8qHD",
     "booking": "Para agendar, me diz o dia e o horário que você prefere e qual serviço: manicure, pedicure ou depilação? 💅 A Pri confirma seu horário já já! ✨",
@@ -199,6 +210,125 @@ def _match_intent(text):
         if any(re.search(pattern, normalized) for pattern in patterns):
             return key
     return None
+
+
+# Procedure/item words that narrow a price answer. Asking about one
+# area/item (nádegas, perna, manicure...) gets only that value; asking
+# about a procedure generally gets its whole table. Names and values
+# come from Pri's price tables (unhas/gel/alongamento/spa table sent
+# 2026-12-17 and the depilação table); "perna"/"virilha" alone mean the
+# inteira/completa item, "meia"/"1/2" the half item.
+def _price_reply_text(text):
+    """Price answer for this message: item(s), table(s), or full list."""
+    n = _normalize(text)
+
+    def has(*patterns):
+        return any(re.search(p, n) for p in patterns)
+
+    # Items per procedure, in table order: (segment label, [items]).
+    unhas_items = []
+    if has(r"\bmanicure\b"):
+        unhas_items.append("Manicure R$35")
+    if has(r"\bpedicure\b"):
+        unhas_items.append("Pedicure R$40")
+    if has(r"\bcombo\b", r"\bpe e mao\b"):
+        unhas_items.append("Combo (manicure + pedicure) R$70")
+    if has(r"\bnail art\b", r"\bdecoracao\b"):
+        unhas_items.append("Nail Art (decoração) R$10 por unha")
+
+    esmaltacao_items = []
+    esmaltacao_table = False
+    if has(r"\besmalta\w*\b"):
+        if has(r"\bmaos?\b") and not has(r"\bpe e mao\b"):
+            esmaltacao_items.append("Esmaltação em Gel (Mãos) R$60")
+        if has(r"\bpes\b"):
+            esmaltacao_items.append("Esmaltação em Gel (Pés) R$65")
+        esmaltacao_table = not esmaltacao_items
+
+    gel_items = []
+    if has(r"\bblindagem\b"):
+        gel_items.append("Blindagem de Unhas R$75")
+    if has(r"\bbanho de gel\b"):
+        gel_items.append("Banho de Gel R$90")
+
+    alongamento_items = []
+    if has(r"\bmanutencao\b"):
+        alongamento_items.append("Manutenção de Alongamento R$100")
+    elif has(r"\balongamento\b", r"\bmolde\b"):
+        alongamento_items.append("Alongamento em Gel (Molde F1) R$150")
+
+    spa_items = []
+    if has(r"\bspa\b"):
+        spa_items.append("Spa dos Pés Premium R$80")
+    if has(r"\bplastica\b"):
+        spa_items.append("Plástica dos Pés R$70")
+
+    depilacao_items = []
+    if has(r"\b(meia|1/2) virilha\b"):
+        depilacao_items.append("1/2 virilha R$55")
+    elif has(r"\bvirilha\b"):
+        depilacao_items.append("Virilha completa R$70")
+    if has(r"\b(meia|1/2) perna\b"):
+        depilacao_items.append("1/2 perna R$30")
+    elif has(r"\bpernas?\b"):
+        depilacao_items.append("Perna inteira R$50")
+    if has(r"\baxilas?\b"):
+        depilacao_items.append("Axila R$25")
+    if has(r"\bbuco\b"):
+        depilacao_items.append("Buço R$15")
+    if has(r"\bnariz\b"):
+        depilacao_items.append("Nariz R$15")
+    if has(r"\borelhas?\b"):
+        depilacao_items.append("Orelha R$15")
+    if has(r"\bnadegas\b"):
+        depilacao_items.append("Nádegas R$35")
+    if has(r"\bcostas\b"):
+        depilacao_items.append("Costas inteira R$50")
+
+    # Whole-table asks, only when no item of that procedure was named.
+    # "unha em gel" is gel, not unhas; "blindagem de unhas" is gel;
+    # "esmaltação/alongamento em gel" are their own procedures.
+    for_unhas = re.sub(r"\bunhas? em gel\b", "", n)
+    for_unhas = re.sub(r"\bblindagem( de unhas)?\b", "", for_unhas)
+    for_gel = re.sub(r"\b(esmalta\w*|alongamento) em gel\b", "", n)
+    segments = []  # (is_table_key, text) in table order
+    if unhas_items:
+        segments.append((False, "💅 Unhas: " + " • ".join(unhas_items)))
+    elif re.search(r"\bunhas?\b", for_unhas):
+        segments.append((True, "prices_unhas"))
+    if esmaltacao_items:
+        segments.append((False, "✨ Esmaltação em gel: "
+                         + " • ".join(esmaltacao_items)))
+    elif esmaltacao_table:
+        segments.append((True, "prices_esmaltacao"))
+    if gel_items:
+        segments.append((False, "✨ Unha em gel e fortalecimento: "
+                         + " • ".join(gel_items)))
+    elif has(r"\bunhas? em gel\b", r"\bfortalecimento\b") \
+            or re.search(r"\bgel\b", for_gel):
+        segments.append((True, "prices_gel"))
+    if alongamento_items:
+        segments.append((False, "✨ Alongamento: "
+                         + " • ".join(alongamento_items)))
+    if spa_items:
+        segments.append((False, "✨ Spa dos pés: " + " • ".join(spa_items)))
+    if depilacao_items:
+        segments.append((False, "✨ Depilação com cera: "
+                         + " • ".join(depilacao_items)))
+    elif has(r"\bdepila\w*\b", r"\bcera\b"):
+        segments.append((True, "prices_depilacao"))
+
+    if not segments:
+        return REPLIES["prices"]
+    parts = []
+    for is_table, value in segments:
+        part = REPLIES[value] if is_table else value
+        if parts:
+            part = part.replace("Nossos valores 💛 ", "", 1)
+        parts.append(part)
+    if not segments[0][0]:
+        parts[0] = "Nossos valores 💛 " + parts[0]
+    return "\n\n".join(parts)
 
 
 def _number_for(remote):
@@ -342,6 +472,8 @@ def _maybe_autoreply(remote, text, msg_type):
     last_reply = _load_json_file("last_reply.json", {})
     now = datetime.now(timezone.utc)
     intent = _match_intent(text) if msg_type == "text" else None
+    # A prices intent answers with the list for the procedure asked.
+    price_text = _price_reply_text(text) if msg_type == "text" else REPLIES["prices"]
     is_new = remote not in greeted
     wants_booking = intent in ("booking", "prices")
     poll_due = wants_booking and (is_new or remote in poll_eligible)
@@ -363,20 +495,20 @@ def _maybe_autoreply(remote, text, msg_type):
         else:
             reply = REPLIES["greeting"]
             if intent:
-                reply = reply + "\n\n" + REPLIES[intent]
+                reply = reply + "\n\n" + (price_text if intent == "prices" else REPLIES[intent])
         greeted.add(remote)
         _save_json_file("greeted.json", sorted(greeted))
         if not wants_booking and intent != "thanks":
             poll_eligible.add(remote)
             _save_json_file("poll_eligible.json", sorted(poll_eligible))
     elif intent:
-        reply = REPLIES[intent]
+        reply = price_text if intent == "prices" else REPLIES[intent]
     else:
         reply = REPLIES["fallback"]
     if poll_due:
         # New client booking: price + booking info, then the poll.
         if intent == "booking":
-            reply = reply + "\n\n" + REPLIES["prices"]
+            reply = reply + "\n\n" + price_text
         reply = reply + "\n\n" + REPLIES["booking_info"]
     if _send_reply(remote, reply):
         last_reply[remote] = now.isoformat()
